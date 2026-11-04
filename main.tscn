@@ -1,0 +1,26 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://client/dungeon_view.gd" id="3_view"]
+[ext_resource type="Script" path="res://client/input_reader.gd" id="4_input"]
+[ext_resource type="Script" path="res://client/hud.gd" id="5_hud"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="DungeonView" type="Node2D" parent="."]
+position = Vector2(8, 8)
+script = ExtResource("3_view")
+
+[node name="InputReader" type="Node" parent="."]
+script = ExtResource("4_input")
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("5_hud")
+
+[node name="Label" type="Label" parent="Hud"]
+offset_left = 790.0
+offset_top = 10.0
+offset_right = 1142.0
+offset_bottom = 640.0
+autowrap_mode = 3
