@@ -1,6 +1,7 @@
 extends Node
 
 signal intent_ready(intent: Dictionary)
+signal latency_measured(ms: float)
 
 const MetricsLog = preload("res://shared/metrics_log.gd")
 
@@ -21,7 +22,6 @@ func _ready() -> void:
 ## Appelé par InputReader : numérote l'intention puis la transmet au backend.
 func send(intent: Dictionary) -> void:
 	if not _armed:
-		# Pas encore connecté : le backend jettera l'intention, on ne la mesure pas.
 		intent_ready.emit(intent)
 		return
 	intent["seq"] = _next_seq
@@ -38,9 +38,12 @@ func on_snapshot(snap: Dictionary) -> void:
 	for seq in _sent_at.keys():
 		if seq <= ack:
 			var rtt_ms := (Time.get_ticks_usec() - int(_sent_at[seq])) / 1000.0
+			latency_measured.emit(rtt_ms)
 			if _log != null:
 				_log.write([seq, "%.2f" % rtt_ms])
 			_sent_at.erase(seq)
+			print("intention %d confirmée en %.1f ms" % [seq, rtt_ms])
+			
 
 
 func _process(delta: float) -> void:

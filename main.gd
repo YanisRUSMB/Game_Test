@@ -34,6 +34,7 @@ func _ready() -> void:
 	# Entrées -> sonde (numérote) -> backend
 	input_reader.intent_sent.connect(probe.send)
 	probe.intent_ready.connect(backend.send_intent)
+	probe.latency_measured.connect(hud.set_latency)
 	# Snapshots -> sonde (mesure) + affichage
 	backend.snapshot_ready.connect(probe.on_snapshot)
 	backend.snapshot_ready.connect(view.render)
