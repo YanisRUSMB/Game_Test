@@ -3,6 +3,7 @@ extends Node2D
 
 const NetworkBackend = preload("res://client/network_backend.gd")
 const LatencyProbe = preload("res://client/latency_probe.gd")
+const Predictor = preload("res://client/predictor.gd")
 
 @onready var view = $DungeonView
 @onready var hud = $Hud
@@ -30,15 +31,23 @@ func _ready() -> void:
 
 	var probe = LatencyProbe.new()
 	add_child(probe)
+	var predictor = Predictor.new()
+	add_child(predictor)
 
-	# Entrées -> sonde (numérote) -> backend
+	# Les intentions : InputReader -> sonde -> prédicteur -> backend
 	input_reader.intent_sent.connect(probe.send)
-	probe.intent_ready.connect(backend.send_intent)
-	probe.latency_measured.connect(hud.set_latency)
-	# Snapshots -> sonde (mesure) + affichage
+	probe.intent_ready.connect(predictor.send)
+	predictor.intent_ready.connect(backend.send_intent)
+
+	# Les snapshots du serveur : vers la sonde, le prédicteur et le HUD
 	backend.snapshot_ready.connect(probe.on_snapshot)
-	backend.snapshot_ready.connect(view.render)
+	backend.snapshot_ready.connect(predictor.on_snapshot)
 	backend.snapshot_ready.connect(hud.render)
+	probe.latency_measured.connect(hud.set_latency)
+
+	# Ce qu'on dessine vient du prédicteur, plus directement du serveur
+	predictor.display_ready.connect(view.render)
+	
 	if "--bot" in args:
 		backend.snapshot_ready.connect(_bot_restart)
 

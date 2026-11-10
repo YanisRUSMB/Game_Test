@@ -1,24 +1,24 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene format=3 uid="uid://dvit75k85cks8"]
 
-[ext_resource type="Script" path="res://main.gd" id="1_main"]
-[ext_resource type="Script" path="res://client/dungeon_view.gd" id="3_view"]
-[ext_resource type="Script" path="res://client/input_reader.gd" id="4_input"]
-[ext_resource type="Script" path="res://client/hud.gd" id="5_hud"]
+[ext_resource type="Script" uid="uid://c50i3npkdtrhg" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://crh1jhirgk07m" path="res://client/dungeon_view.gd" id="3_view"]
+[ext_resource type="Script" uid="uid://cf1peb56fyc0k" path="res://client/input_reader.gd" id="4_input"]
+[ext_resource type="Script" uid="uid://bi57bgqs26woy" path="res://client/hud.gd" id="5_hud"]
 
-[node name="Main" type="Node2D"]
+[node name="Main" type="Node2D" unique_id=853030297]
 script = ExtResource("1_main")
 
-[node name="DungeonView" type="Node2D" parent="."]
+[node name="DungeonView" type="Node2D" parent="." unique_id=608651549]
 position = Vector2(8, 8)
 script = ExtResource("3_view")
 
-[node name="InputReader" type="Node" parent="."]
+[node name="InputReader" type="Node" parent="." unique_id=1551648358]
 script = ExtResource("4_input")
 
-[node name="Hud" type="CanvasLayer" parent="."]
+[node name="Hud" type="CanvasLayer" parent="." unique_id=48070923]
 script = ExtResource("5_hud")
 
-[node name="Label" type="Label" parent="Hud"]
+[node name="Label" type="Label" parent="Hud" unique_id=1728230851]
 offset_left = 790.0
 offset_top = 10.0
 offset_right = 1142.0

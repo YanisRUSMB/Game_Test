@@ -18,8 +18,6 @@ func _ready() -> void:
 		var tag := MetricsLog.arg("--tag", "test")
 		_log.open("client_%s_%d.csv" % [tag, OS.get_process_id()], "seq,rtt_ms")
 
-
-## Appelé par InputReader : numérote l'intention puis la transmet au backend.
 func send(intent: Dictionary) -> void:
 	if not _armed:
 		intent_ready.emit(intent)
@@ -29,8 +27,6 @@ func send(intent: Dictionary) -> void:
 	_next_seq += 1
 	intent_ready.emit(intent)
 
-
-## Appelé à chaque snapshot reçu.
 func on_snapshot(snap: Dictionary) -> void:
 	_armed = true
 	var ack: int = snap.get("ack", 0)
@@ -44,7 +40,6 @@ func on_snapshot(snap: Dictionary) -> void:
 			_sent_at.erase(seq)
 			print("intention %d confirmée en %.1f ms" % [seq, rtt_ms])
 			
-
 
 func _process(delta: float) -> void:
 	_flush_acc += delta

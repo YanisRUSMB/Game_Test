@@ -84,6 +84,7 @@ func _send(peer_id: int, events: Array) -> void:
 	var snap := Snapshot.build(s["state"], events)
 	snap["ack"] = s["ack"]
 	Net.push_snapshot.rpc_id(peer_id, snap)
+	print("taille du snapshot : %d octets" % var_to_bytes(snap).size())
 
 
 func _record_metrics(delta: float) -> void:
