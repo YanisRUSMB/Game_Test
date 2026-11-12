@@ -26,7 +26,6 @@ static func generate(state: GameState, rng: RandomNumberGenerator) -> void:
 static func random_free_floor(state: GameState, rng: RandomNumberGenerator) -> Vector2i:
 	for _i in 10000:
 		var p := Vector2i(rng.randi_range(1, state.width - 2), rng.randi_range(1, state.height - 2))
-		if state.is_walkable(p) and p != state.player_pos and p != state.stairs_pos \
-				and not state.chests.has(p) and state.enemy_at(p) == -1:
+		if state.is_walkable(p) and p != state.player_pos and p != state.stairs_pos and not state.chests.has(p) and state.enemy_at(p) == -1:
 			return p
 	return state.player_pos

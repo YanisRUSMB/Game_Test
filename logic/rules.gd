@@ -4,6 +4,7 @@ const Defs = preload("res://shared/defs.gd")
 const GameState = preload("res://logic/game_state.gd")
 const DungeonGen = preload("res://logic/dungeon_gen.gd")
 const LootTable = preload("res://logic/loot_table.gd")
+const MapData = preload("res://logic/map_data.gd")
 
 const CHESTS_PER_FLOOR := 5
 const ENEMY_SIGHT := 8
@@ -15,7 +16,32 @@ static func new_game(state: GameState, rng: RandomNumberGenerator) -> Array:
 	state.game_over = false
 	state.reset_player()
 	return new_floor(state, rng)
+	
+static func new_game_on(state: GameState, map: MapData) -> Array:
+	state.depth = 1
+	state.game_over = false
+	state.reset_player()
+	return enter_map(state, map)
 
+static func enter_map(state: GameState, map: MapData) -> Array:
+	state.height = map.height
+	state.width = map.width
+	state.stairs_pos = map.stairs_pos
+	state.tiles = map.tiles
+	state.player_pos = map.player_start
+	state.chests.clear()
+	state.enemies.clear()
+
+	for chest in map.chests:
+		state.chests[chest] = true
+
+	var count := mini(3 + state.depth, map.enemies.size())
+	for i in count:
+		var pos := map.enemies[i]
+		state.enemies[state.next_enemy_id] = {"pos": pos, "hp": 4 + 2 * state.depth, "atk": 1 + state.depth}
+		state.next_enemy_id += 1
+	
+	return [{"type": "floor", "text": "Étage %d" % state.depth}]
 
 static func new_floor(state: GameState, rng: RandomNumberGenerator) -> Array:
 	state.chests.clear()
@@ -39,7 +65,7 @@ static func apply(state: GameState, intent: Dictionary, rng: RandomNumberGenerat
 	if typeof(type) != TYPE_STRING:
 		return []
 	if type == Defs.INTENT_RESTART:
-		return new_game(state, rng)
+		return [{"type" : "restart", "text" : "Nouvelle partie"}]
 	if type == Defs.INTENT_MOVE and not state.game_over:
 		var dir = intent.get("dir")
 		if typeof(dir) != TYPE_VECTOR2I or absi(dir.x) + absi(dir.y) != 1:
@@ -63,7 +89,7 @@ static func _move(state: GameState, dir: Vector2i, rng: RandomNumberGenerator) -
 		events.append({"type": "loot", "item": item["id"], "text": LootTable.apply_item(state, item, rng)})
 	if target == state.stairs_pos:
 		state.depth += 1
-		events.append_array(new_floor(state, rng))
+		events.append({"type": "stairs", "text": "Tu descends"})
 	return events
 
 
