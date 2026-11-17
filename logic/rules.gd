@@ -11,18 +11,25 @@ const ENEMY_SIGHT := 8
 const DIRS := [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
 
+## Ancienne version (le donjon est généré ici). Plus utilisée par le serveur,
+## gardée pour l'instant au cas où.
 static func new_game(state: GameState, rng: RandomNumberGenerator) -> Array:
 	state.depth = 1
 	state.game_over = false
 	state.reset_player()
 	return new_floor(state, rng)
-	
+
+
+## Nouvelle partie sur une carte fournie par le serveur (ou le backend local).
 static func new_game_on(state: GameState, map: MapData) -> Array:
 	state.depth = 1
 	state.game_over = false
 	state.reset_player()
 	return enter_map(state, map)
 
+
+## Place le joueur sur une carte et prépare SON état.
+## La carte est partagée : elle ne doit jamais être modifiée.
 static func enter_map(state: GameState, map: MapData) -> Array:
 	state.height = map.height
 	state.width = map.width
@@ -40,8 +47,9 @@ static func enter_map(state: GameState, map: MapData) -> Array:
 		var pos := map.enemies[i]
 		state.enemies[state.next_enemy_id] = {"pos": pos, "hp": 4 + 2 * state.depth, "atk": 1 + state.depth}
 		state.next_enemy_id += 1
-	
+
 	return [{"type": "floor", "text": "Étage %d" % state.depth}]
+
 
 static func new_floor(state: GameState, rng: RandomNumberGenerator) -> Array:
 	state.chests.clear()
@@ -65,7 +73,8 @@ static func apply(state: GameState, intent: Dictionary, rng: RandomNumberGenerat
 	if typeof(type) != TYPE_STRING:
 		return []
 	if type == Defs.INTENT_RESTART:
-		return [{"type" : "restart", "text" : "Nouvelle partie"}]
+		# Les règles signalent ; le serveur choisira la carte.
+		return [{"type": "restart", "text": "Nouvelle partie"}]
 	if type == Defs.INTENT_MOVE and not state.game_over:
 		var dir = intent.get("dir")
 		if typeof(dir) != TYPE_VECTOR2I or absi(dir.x) + absi(dir.y) != 1:
@@ -89,6 +98,7 @@ static func _move(state: GameState, dir: Vector2i, rng: RandomNumberGenerator) -
 		events.append({"type": "loot", "item": item["id"], "text": LootTable.apply_item(state, item, rng)})
 	if target == state.stairs_pos:
 		state.depth += 1
+		# Les règles signalent ; le serveur choisira la carte suivante.
 		events.append({"type": "stairs", "text": "Tu descends"})
 	return events
 

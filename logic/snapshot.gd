@@ -3,13 +3,11 @@ extends RefCounted
 const GameState = preload("res://logic/game_state.gd")
 
 
-static func build(state: GameState, events: Array) -> Dictionary:
+static func build(state: GameState, events: Array, include_map: bool) -> Dictionary:
 	var enemy_positions := []
 	for e in state.enemies.values():
 		enemy_positions.append(e["pos"])
-	return {
-		"width": state.width,
-		"tiles": state.tiles,
+	var snapshot:= {
 		"depth": state.depth,
 		"player_pos": state.player_pos,
 		"player": state.player.duplicate(),
@@ -19,3 +17,7 @@ static func build(state: GameState, events: Array) -> Dictionary:
 		"game_over": state.game_over,
 		"events": events,
 	}
+	if include_map:
+		snapshot["width"] = state.width
+		snapshot["height"] = state.height
+	return snapshot

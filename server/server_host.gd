@@ -1,22 +1,37 @@
 extends Node
+## GÉNÉRIQUE (sauf les appels à Rules et SaveData, propres au jeu)
+## Serveur : une session par joueur identifié, des cartes partagées par seed,
+## des sauvegardes gardées une semaine après le départ du joueur.
 
 const GameState = preload("res://logic/game_state.gd")
 const Rules = preload("res://logic/rules.gd")
 const Snapshot = preload("res://logic/snapshot.gd")
+const SaveData = preload("res://logic/save_data.gd")
 const MetricsLog = preload("res://shared/metrics_log.gd")
 const MapManager = preload("res://server/map_manager.gd")
+const SaveStore = preload("res://server/save_store.gd")
 
 const ENEMY_TICK := 0.4
-const MAX_CLIENTS := 4095
+const MAX_CLIENTS := 4095          # le maximum permis par ENet
+const AUTOSAVE_EVERY := 60.0       # secondes entre deux sauvegardes automatiques
+const CLEANUP_EVERY := 3600.0      # secondes entre deux nettoyages (1 heure)
+const SAVE_DAYS := 7               # durée de vie d'une sauvegarde sans retour du joueur
 
-var sessions := {}   # peer_id -> {"state": GameState, "rng": RandomNumberGenerator, "ack": int, "map": MapData}
-var _acc := 0.0
+# peer_id -> {"token": String, "state": GameState, "rng": RandomNumberGenerator,
+#             "ack": int, "map": MapData}
+var sessions := {}
 var maps := MapManager.new()
+var save_ttl := SAVE_DAYS * 86400.0  # en secondes ; réglable avec --save-ttl=
 
+var _acc := 0.0
+var _autosave_acc := 0.0
+var _cleanup_acc := 0.0
+
+# Mesures (activées avec --metrics)
 var _log: MetricsLog = null
 var _metrics_acc := 0.0
-var _logic_usec := 0      # temps passé dans la logique depuis la dernière ligne
-var _intents := 0         # intentions reçues depuis la dernière ligne
+var _logic_usec := 0
+var _intents := 0
 var _start_usec := 0
 
 
@@ -26,41 +41,116 @@ func start(port: int) -> Error:
 	if err != OK:
 		printerr("[serveur] impossible d'ouvrir le port %d : %s" % [port, error_string(err)])
 		return err
+	(multiplayer as SceneMultiplayer).server_relay = false
 	multiplayer.multiplayer_peer = peer
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	Net.server_handler = self
 	maps.max_maps = int(MetricsLog.arg("--max-maps", "1000"))
+	save_ttl = float(MetricsLog.arg("--save-ttl", str(save_ttl)))
 	if "--metrics" in OS.get_cmdline_user_args():
 		_log = MetricsLog.new()
 		_log.open("server_%s.csv" % MetricsLog.arg("--tag", "test"),
 			"t_s,sessions,intents_per_s,logic_ms_per_s,frame_ms,mem_static_mb,sent_kb_per_s,recv_kb_per_s")
 		_start_usec = Time.get_ticks_usec()
-	print("[serveur] en écoute sur le port %d" % port)
+	print("[serveur] en écoute sur le port %d (%d cartes max)" % [port, maps.max_maps])
+	_cleanup()
 	return OK
 
 
+# ---------------------------------------------------------------- connexions
+
+
 func _on_peer_connected(peer_id: int) -> void:
+	var p := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(peer_id)
+	if p != null:
+		p.set_timeout(32, 3000, 6000)
+	print("[serveur] connexion %d, en attente de son identifiant" % peer_id)
+
+
+## Le client se présente avec son jeton permanent.
+func on_hello(peer_id: int, token) -> void:
+	# Déjà présenté : un deuxième "bonjour" ne doit pas donner une deuxième carte.
+	if sessions.has(peer_id):
+		return
+	# Le jeton vient du réseau et servira de nom de fichier : on le vérifie.
+	if typeof(token) != TYPE_STRING or token.length() != 32 or not token.is_valid_hex_number():
+		print("[serveur] connexion %d refusée : identifiant invalide" % peer_id)
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+		return
+	# Le même joueur ne peut pas jouer deux fois en même temps.
+	for other in sessions.values():
+		if other["token"] == token:
+			print("[serveur] connexion %d refusée : ce joueur est déjà connecté" % peer_id)
+			multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+			return
+
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var state := GameState.new()
-	var map = maps.acquire()
-	sessions[peer_id] = {"state": state, "rng": rng, "ack": 0, "map": map}
-	print("[serveur] joueur %d connecté → carte %d" % [peer_id, map.map_seed])
+	var map = null
+	var events := []
+
+	var data := SaveStore.load_data(token)
+	if SaveData.is_valid(data):
+		# Il revient : on essaie de rouvrir SA carte.
+		map = maps.acquire_seed(data["map_seed"])
+		if map != null:
+			events = SaveData.restore(state, map, data, true)
+		else:
+			map = maps.acquire()     # serveur plein : une autre carte, progression gardée
+			events = SaveData.restore(state, map, data, false)
+		print("[serveur] joueur %s… revient → carte %d" % [token.left(6), map.map_seed])
+	else:
+		# Nouveau joueur (ou sauvegarde supprimée) : nouvelle partie.
+		map = maps.acquire()
+		events = Rules.new_game_on(state, map)
+		print("[serveur] joueur %s… nouveau → carte %d" % [token.left(6), map.map_seed])
+
+	sessions[peer_id] = {"token": token, "state": state, "rng": rng, "ack": 0, "map": map, "map_sent": -1}
 	_print_status()
-	_send(peer_id, Rules.new_game_on(state, map))
+	_send(peer_id, events)
 
 
+## Déconnexion : on sauvegarde, puis on rend la carte au registre.
 func _on_peer_disconnected(peer_id: int) -> void:
 	if not sessions.has(peer_id):
-		return
-	maps.release(sessions[peer_id]["map"])
+		return                   # il n'avait jamais dit bonjour : rien à faire
+	var s: Dictionary = sessions[peer_id]
+	_save_session(s)
+	maps.release(s["map"])
 	sessions.erase(peer_id)
-	print("[serveur] joueur %d parti" % peer_id)
+	print("[serveur] joueur %s… parti, partie sauvegardée" % s["token"].left(6))
 	_print_status()
+
 
 func _print_status() -> void:
 	print("[serveur] %d joueur(s), %d/%d carte(s) active(s)" % [sessions.size(), maps.active_maps(), maps.max_maps])
+
+
+# ---------------------------------------------------------------- sauvegardes
+
+func _save_session(s: Dictionary) -> void:
+	var state: GameState = s["state"]
+	if state.game_over:
+		SaveStore.delete(s["token"])   # partie perdue : il recommencera de zéro
+	else:
+		SaveStore.save(s["token"], SaveData.make(state, s["map"].map_seed))
+
+
+## Sauvegarde tout le monde (si le serveur s'arrête brutalement, on perd au
+## plus AUTOSAVE_EVERY secondes de progression).
+func _autosave() -> void:
+	for s in sessions.values():
+		_save_session(s)
+
+
+func _cleanup() -> void:
+	var removed := SaveStore.cleanup(save_ttl)
+	print("[serveur] nettoyage : %d sauvegarde(s) expirée(s) supprimée(s)" % removed)
+
+
+# ---------------------------------------------------------------- jeu
 
 func _handle_map_change(s: Dictionary, events: Array) -> void:
 	for e in events.duplicate():
@@ -77,13 +167,14 @@ func _handle_map_change(s: Dictionary, events: Array) -> void:
 			events.append_array(Rules.new_game_on(s["state"], map))
 		print("[serveur] carte %d → carte %d" % [old.map_seed, map.map_seed])
 
+
 func on_intent(peer_id: int, intent: Dictionary) -> void:
 	if not sessions.has(peer_id):
-		return
+		return                   # pas encore présenté : on ignore
 	var s: Dictionary = sessions[peer_id]
 	var seq = intent.get("seq")
 	if typeof(seq) == TYPE_INT and seq > s["ack"]:
-		s["ack"] = seq          # dernier numéro traité, renvoyé au client
+		s["ack"] = seq
 	_intents += 1
 	var t0 := Time.get_ticks_usec()
 	var events := Rules.apply(s["state"], intent, s["rng"])
@@ -94,6 +185,17 @@ func on_intent(peer_id: int, intent: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_record_metrics(delta)
+
+	_autosave_acc += delta
+	if _autosave_acc >= AUTOSAVE_EVERY:
+		_autosave_acc = 0.0
+		_autosave()
+
+	_cleanup_acc += delta
+	if _cleanup_acc >= CLEANUP_EVERY:
+		_cleanup_acc = 0.0
+		_cleanup()
+
 	_acc += delta
 	if _acc < ENEMY_TICK:
 		return
@@ -105,11 +207,24 @@ func _process(delta: float) -> void:
 		_logic_usec += Time.get_ticks_usec() - t0
 		_send(peer_id, events)
 
+
 func _send(peer_id: int, events: Array) -> void:
+	var p := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(peer_id)
+	if p == null or p.get_state() != ENetPacketPeer.STATE_CONNECTED:
+		return
 	var s: Dictionary = sessions[peer_id]
-	var snap := Snapshot.build(s["state"], events)
+	# La carte n'est envoyée que si ce client ne l'a pas encore.
+	# On compare des seeds, mais la seed elle-même ne part jamais chez le client.
+	var current_seed: int = s["map"].map_seed
+	var include_map: bool = s["map_sent"] != current_seed
+	var snap := Snapshot.build(s["state"], events, include_map)
+	if include_map:
+		s["map_sent"] = current_seed
 	snap["ack"] = s["ack"]
 	Net.push_snapshot.rpc_id(peer_id, snap)
+
+
+# ---------------------------------------------------------------- mesures
 
 func _record_metrics(delta: float) -> void:
 	if _log == null:

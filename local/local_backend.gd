@@ -47,6 +47,6 @@ func _process(delta: float) -> void:
 
 
 func _publish(events: Array) -> void:
-	var snap := Snapshot.build(state, events)
+	var snap := Snapshot.build(state, events, true)
 	snap["ack"] = _ack
 	snapshot_ready.emit(snap)

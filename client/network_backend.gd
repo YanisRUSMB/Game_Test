@@ -1,7 +1,17 @@
 extends Node
+## Même interface que local_backend.gd (snapshot_ready + send_intent),
+## mais toute la logique tourne sur le serveur.
+## Le serveur n'envoie la carte qu'au changement : ce backend la garde en
+## mémoire et complète chaque snapshot, pour que le reste du client reçoive
+## toujours des snapshots complets.
 
 signal snapshot_ready(snapshot: Dictionary)
 signal status_changed(text: String)
+
+const Identity = preload("res://client/identity.gd")
+
+var _tiles := PackedByteArray()   # dernière carte reçue
+var _width := 0
 
 
 func start(address: String, port: int) -> void:
@@ -11,11 +21,32 @@ func start(address: String, port: int) -> void:
 		status_changed.emit("Erreur réseau : %s" % error_string(err))
 		return
 	multiplayer.multiplayer_peer = peer
-	multiplayer.connected_to_server.connect(func(): status_changed.emit("Connecté à %s:%d" % [address, port]))
-	multiplayer.connection_failed.connect(func(): status_changed.emit("Connexion échouée"))
-	multiplayer.server_disconnected.connect(func(): status_changed.emit("Serveur déconnecté"))
-	Net.snapshot_received.connect(func(s: Dictionary): snapshot_ready.emit(s))
-	status_changed.emit("Connexion à %s:%d…" % [address, port])
+	multiplayer.connected_to_server.connect(_on_connected)
+	multiplayer.connection_failed.connect(func(): print("[client] connexion échouée"))
+	multiplayer.server_disconnected.connect(func(): print("[client] serveur déconnecté"))
+	Net.snapshot_received.connect(_on_snapshot)
+	print("[client] connexion à %s:%d…" % [address, port])
+
+
+## Connecté : on se présente au serveur avec notre jeton permanent.
+func _on_connected() -> void:
+	print("[client] connecté au serveur")
+	Net.hello.rpc_id(1, Identity.get_token())
+
+
+## Complète le snapshot avec la carte en mémoire, puis le transmet.
+func _on_snapshot(snap: Dictionary) -> void:
+	if snap.has("tiles"):
+		# Nouvelle carte : on la garde pour les snapshots suivants.
+		_tiles = snap["tiles"]
+		_width = snap["width"]
+	elif _width > 0:
+		# Snapshot léger : on y remet la carte qu'on connaît déjà.
+		snap["tiles"] = _tiles
+		snap["width"] = _width
+	else:
+		return   # pas encore de carte : impossible d'afficher, on attend
+	snapshot_ready.emit(snap)
 
 
 func send_intent(intent: Dictionary) -> void:
