@@ -41,7 +41,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.pressed:
 		_held.append(d)         # pressée : elle devient la plus récente
 
-
 func _dir_for_key(code: Key) -> Vector2i:
 	match code:
 		KEY_A, KEY_LEFT:
