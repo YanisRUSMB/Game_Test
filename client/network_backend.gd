@@ -9,14 +9,16 @@ signal snapshot_ready(snapshot: Dictionary)
 signal status_changed(text: String)
 
 const Identity = preload("res://client/identity.gd")
+const AssetCache = preload("res://client/asset_cache.gd")
 
 var _tiles := PackedByteArray()   # dernière carte reçue
 var _width := 0
-
+var cache := AssetCache.new()
 
 func start(address: String, port: int) -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address, port)
+	add_child(cache)
 	if err != OK:
 		status_changed.emit("Erreur réseau : %s" % error_string(err))
 		return
@@ -25,6 +27,7 @@ func start(address: String, port: int) -> void:
 	multiplayer.connection_failed.connect(func(): print("[client] connexion échouée"))
 	multiplayer.server_disconnected.connect(func(): print("[client] serveur déconnecté"))
 	Net.snapshot_received.connect(_on_snapshot)
+	Net.manifest_received.connect(_on_manifest)
 	print("[client] connexion à %s:%d…" % [address, port])
 
 
@@ -48,6 +51,11 @@ func _on_snapshot(snap: Dictionary) -> void:
 		return   # pas encore de carte : impossible d'afficher, on attend
 	snapshot_ready.emit(snap)
 
+## Le serveur a envoyé la liste des assets de notre étage.
+func _on_manifest(manifest: Array) -> void:
+	var missing := cache.missing_from(manifest)
+	if not missing.is_empty():
+		Net.request_assets.rpc_id(1, missing)
 
 func send_intent(intent: Dictionary) -> void:
 	var peer := multiplayer.multiplayer_peer

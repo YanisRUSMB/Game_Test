@@ -1,6 +1,7 @@
 extends Node
 
 signal snapshot_received(snapshot: Dictionary)
+signal manifest_received(manifest: Array)
 
 const DEFAULT_PORT := 7777
 
@@ -22,3 +23,13 @@ func submit_intent(intent: Dictionary) -> void:
 @rpc("authority", "call_remote", "reliable")
 func push_snapshot(snapshot: Dictionary) -> void:
 	snapshot_received.emit(snapshot)
+	
+@rpc("authority", "call_remote", "reliable")
+func push_manifest(manifest: Array) -> void:
+	manifest_received.emit(manifest)
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_assets(ids) -> void:
+	if server_handler == null:
+		return
+	server_handler.on_request_assets(multiplayer.get_remote_sender_id(), ids)

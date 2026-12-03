@@ -10,6 +10,7 @@ const SaveData = preload("res://logic/save_data.gd")
 const MetricsLog = preload("res://shared/metrics_log.gd")
 const MapManager = preload("res://server/map_manager.gd")
 const SaveStore = preload("res://server/save_store.gd")
+const AssetCatalog = preload("res://server/asset_catalog.gd")
 
 const ENEMY_TICK := 0.4
 const MAX_CLIENTS := 4095          # le maximum permis par ENet
@@ -53,6 +54,7 @@ func start(port: int) -> Error:
 		_log.open("server_%s.csv" % MetricsLog.arg("--tag", "test"),
 			"t_s,sessions,intents_per_s,logic_ms_per_s,frame_ms,mem_static_mb,sent_kb_per_s,recv_kb_per_s")
 		_start_usec = Time.get_ticks_usec()
+	AssetCatalog.build_index()
 	print("[serveur] en écoute sur le port %d (%d cartes max)" % [port, maps.max_maps])
 	_cleanup()
 	return OK
@@ -109,6 +111,7 @@ func on_hello(peer_id: int, token) -> void:
 
 	sessions[peer_id] = {"token": token, "state": state, "rng": rng, "ack": 0, "map": map, "map_sent": -1}
 	_print_status()
+	_send_manifest(peer_id, sessions[peer_id])
 	_send(peer_id, events)
 
 
@@ -152,7 +155,7 @@ func _cleanup() -> void:
 
 # ---------------------------------------------------------------- jeu
 
-func _handle_map_change(s: Dictionary, events: Array) -> void:
+func _handle_map_change(peer_id: int, s: Dictionary, events: Array) -> void:
 	for e in events.duplicate():
 		var type = e["type"]
 		if type != "stairs" and type != "restart":
@@ -165,6 +168,7 @@ func _handle_map_change(s: Dictionary, events: Array) -> void:
 			events.append_array(Rules.enter_map(s["state"], map))
 		else:
 			events.append_array(Rules.new_game_on(s["state"], map))
+		_send_manifest(peer_id, s)
 		print("[serveur] carte %d → carte %d" % [old.map_seed, map.map_seed])
 
 
@@ -178,7 +182,7 @@ func on_intent(peer_id: int, intent: Dictionary) -> void:
 	_intents += 1
 	var t0 := Time.get_ticks_usec()
 	var events := Rules.apply(s["state"], intent, s["rng"])
-	_handle_map_change(s, events)
+	_handle_map_change(peer_id, s, events)
 	_logic_usec += Time.get_ticks_usec() - t0
 	_send(peer_id, events)
 
@@ -223,6 +227,35 @@ func _send(peer_id: int, events: Array) -> void:
 	snap["ack"] = s["ack"]
 	Net.push_snapshot.rpc_id(peer_id, snap)
 
+func _send_manifest(peer_id: int, s: Dictionary) -> void:
+	var manifest := AssetCatalog.manifest_for_depth(s["state"].depth)
+	var allowed := {}
+	for item in manifest:
+		allowed[item["id"]] = true
+	s["allowed"] = allowed
+	Net.push_manifest.rpc_id(peer_id, manifest)
+
+## Le client demande des assets. On ne fait confiance à rien.
+func on_request_assets(peer_id: int, ids) -> void:
+	# 1. Pas de session = pas de manifeste = aucun droit.
+	if not sessions.has(peer_id):
+		return
+	var s: Dictionary = sessions[peer_id]
+	# 2. ids vient du réseau : on vérifie que c'est une liste, de taille raisonnable.
+	if typeof(ids) != TYPE_ARRAY:
+		return
+	if ids.size() > s["allowed"].size():
+		print("[assets] demande refusée : trop d'identifiants (%d)" % ids.size())
+		return
+	for id in ids:
+		if typeof(id) != TYPE_STRING:
+			continue
+		if not s["allowed"].has(id):
+			print("[assets] refusé : %s… n'est pas dans le manifeste de ce joueur" % id.left(8))
+			continue
+		var rel_path := AssetCatalog.path_for_id(id)
+		var entry := AssetCatalog.entry_for_path(rel_path)
+		print("[assets] j'enverrais %s (%d octets)" % [rel_path, entry["size"]])
 
 # ---------------------------------------------------------------- mesures
 
