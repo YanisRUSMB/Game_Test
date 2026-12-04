@@ -19,5 +19,5 @@ static func build(state: GameState, events: Array, include_map: bool) -> Diction
 	}
 	if include_map:
 		snapshot["width"] = state.width
-		snapshot["height"] = state.height
+		snapshot["tiles"] = state.tiles
 	return snapshot

@@ -17,6 +17,7 @@ func set_status(text: String) -> void:
 
 
 func render(snap: Dictionary) -> void:
+	print("[hud] render")
 	_snap = snap
 	for e in snap["events"]:
 		_log.append(e["text"])

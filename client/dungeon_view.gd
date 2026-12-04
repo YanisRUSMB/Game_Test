@@ -7,12 +7,14 @@ var snap := {}
 
 
 func render(snapshot: Dictionary) -> void:
+	print("[view] render")
 	snap = snapshot
 	queue_redraw()
 
 
 func _draw() -> void:
 	if snap.is_empty():
+		print("[view] _draw, snapshot vide : ", snap.is_empty())	
 		return
 	var w: int = snap["width"]
 	var tiles: PackedByteArray = snap["tiles"]

@@ -17,6 +17,9 @@ const MAX_CLIENTS := 4095          # le maximum permis par ENet
 const AUTOSAVE_EVERY := 60.0       # secondes entre deux sauvegardes automatiques
 const CLEANUP_EVERY := 3600.0      # secondes entre deux nettoyages (1 heure)
 const SAVE_DAYS := 7               # durée de vie d'une sauvegarde sans retour du joueur
+const CHUNK_SIZE := 16384        # 16 Ko par morceau
+const UPLOAD_RATE := 3 * 1048576
+const MAX_CREDIT := CHUNK_SIZE * 8
 
 # peer_id -> {"token": String, "state": GameState, "rng": RandomNumberGenerator,
 #             "ack": int, "map": MapData}
@@ -37,8 +40,9 @@ var _start_usec := 0
 
 
 func start(port: int) -> Error:
+	var bandwidth := int(MetricsLog.arg("--bandwidth", "0"))
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_CLIENTS)
+	var err := peer.create_server(port, MAX_CLIENTS, 0, 0, bandwidth)
 	if err != OK:
 		printerr("[serveur] impossible d'ouvrir le port %d : %s" % [port, error_string(err)])
 		return err
@@ -56,6 +60,7 @@ func start(port: int) -> Error:
 		_start_usec = Time.get_ticks_usec()
 	AssetCatalog.build_index()
 	print("[serveur] en écoute sur le port %d (%d cartes max)" % [port, maps.max_maps])
+	print("[serveur] bande passante : %d KB/s" % bandwidth)
 	_cleanup()
 	return OK
 
@@ -86,12 +91,12 @@ func on_hello(peer_id: int, token) -> void:
 			print("[serveur] connexion %d refusée : ce joueur est déjà connecté" % peer_id)
 			multiplayer.multiplayer_peer.disconnect_peer(peer_id)
 			return
-
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var state := GameState.new()
 	var map = null
 	var events := []
+	
 
 	var data := SaveStore.load_data(token)
 	if SaveData.is_valid(data):
@@ -109,7 +114,7 @@ func on_hello(peer_id: int, token) -> void:
 		events = Rules.new_game_on(state, map)
 		print("[serveur] joueur %s… nouveau → carte %d" % [token.left(6), map.map_seed])
 
-	sessions[peer_id] = {"token": token, "state": state, "rng": rng, "ack": 0, "map": map, "map_sent": -1}
+	sessions[peer_id] = {"token": token, "state": state, "rng": rng, "ack": 0, "map": map, "map_sent": -1, "uploads": [], "upload_credit": 0.0}
 	_print_status()
 	_send_manifest(peer_id, sessions[peer_id])
 	_send(peer_id, events)
@@ -189,6 +194,7 @@ func on_intent(peer_id: int, intent: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_record_metrics(delta)
+	_pump_uploads(delta)
 
 	_autosave_acc += delta
 	if _autosave_acc >= AUTOSAVE_EVERY:
@@ -255,8 +261,34 @@ func on_request_assets(peer_id: int, ids) -> void:
 			continue
 		var rel_path := AssetCatalog.path_for_id(id)
 		var entry := AssetCatalog.entry_for_path(rel_path)
-		print("[assets] j'enverrais %s (%d octets)" % [rel_path, entry["size"]])
+		var abs_path := ProjectSettings.globalize_path(AssetCatalog.STORE).path_join(rel_path)
+		print("[assets] mise en file de %s (%d octets)" % [rel_path, entry["size"]])
+		s["uploads"].append({"id": id, "path": abs_path, "offset": 0, "size": entry["size"], "file": null})
 
+func _pump_uploads(delta: float) -> void:
+	for peer_id in sessions:
+		var s: Dictionary = sessions[peer_id]
+		# Le joueur gagne du "crédit" d'envoi avec le temps qui passe.
+		s["upload_credit"] = minf(s["upload_credit"] + delta * UPLOAD_RATE, MAX_CREDIT)
+		while s["upload_credit"] >= CHUNK_SIZE and not s["uploads"].is_empty():
+			var up: Dictionary = s["uploads"][0]          # l'asset en cours
+			# Le fichier est ouvert une seule fois, au premier morceau.
+			if up["file"] == null:
+				up["file"] = FileAccess.open(up["path"], FileAccess.READ)
+				if up["file"] == null:
+					printerr("[assets] impossible de lire %s" % up["path"])
+					s["uploads"].pop_front()
+					continue
+			var f: FileAccess = up["file"]
+			f.seek(up["offset"])
+			var data := f.get_buffer(CHUNK_SIZE)          # moins de 16 Ko pour le dernier morceau
+			Net.push_asset_chunk.rpc_id(peer_id, up["id"], up["offset"], up["size"], data)
+			up["offset"] += data.size()
+			s["upload_credit"] -= data.size()
+			# Tout est parti : on referme le fichier et on passe à l'asset suivant.
+			if up["offset"] >= up["size"]:
+				up["file"] = null
+				s["uploads"].pop_front()
 # ---------------------------------------------------------------- mesures
 
 func _record_metrics(delta: float) -> void:
