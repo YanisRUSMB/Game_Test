@@ -28,7 +28,7 @@ func start(address: String, port: int) -> void:
 	multiplayer.server_disconnected.connect(func(): print("[client] serveur déconnecté"))
 	Net.snapshot_received.connect(_on_snapshot)
 	Net.manifest_received.connect(_on_manifest)
-	Net.asset_received.connect(_on_asset)
+	Net.asset_chunk_received.connect(cache.receive_chunk)
 	print("[client] connexion à %s:%d…" % [address, port])
 
 
@@ -40,7 +40,7 @@ func _on_connected() -> void:
 
 ## Complète le snapshot avec la carte en mémoire, puis le transmet.
 func _on_snapshot(snap: Dictionary) -> void:
-	print("[client] snapshot reçu")
+	# print("[client] snapshot reçu")
 	if snap.has("tiles"):
 		# Nouvelle carte : on la garde pour les snapshots suivants.
 		_tiles = snap["tiles"]

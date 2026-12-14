@@ -239,6 +239,11 @@ func _send_manifest(peer_id: int, s: Dictionary) -> void:
 	for item in manifest:
 		allowed[item["id"]] = true
 	s["allowed"] = allowed
+	var kept := []
+	for upload in s["uploads"]:
+		if allowed.has(upload["id"]):
+			kept.append(upload)
+	s["uploads"] = kept
 	Net.push_manifest.rpc_id(peer_id, manifest)
 
 ## Le client demande des assets. On ne fait confiance à rien.
@@ -259,6 +264,13 @@ func on_request_assets(peer_id: int, ids) -> void:
 		if not s["allowed"].has(id):
 			print("[assets] refusé : %s… n'est pas dans le manifeste de ce joueur" % id.left(8))
 			continue
+		var already_queued := false
+		for up in s["uploads"]:
+			if up["id"] == id:
+				already_queued = true
+				break
+		if already_queued:
+			continue		
 		var rel_path := AssetCatalog.path_for_id(id)
 		var entry := AssetCatalog.entry_for_path(rel_path)
 		var abs_path := ProjectSettings.globalize_path(AssetCatalog.STORE).path_join(rel_path)

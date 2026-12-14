@@ -28,6 +28,9 @@ func _ready() -> void:
 	else:
 		backend = NetworkBackend.new()
 	add_child(backend)
+	if "cache" in backend:
+		view.cache = backend.cache
+		backend.cache.texture_ready.connect(view.on_texture_ready)
 
 	var probe = LatencyProbe.new()
 	add_child(probe)

@@ -4,17 +4,17 @@ const Defs = preload("res://shared/defs.gd")
 const TILE := 16
 
 var snap := {}
+var cache = null
 
 
 func render(snapshot: Dictionary) -> void:
-	print("[view] render")
+	# print("[view] render")
 	snap = snapshot
 	queue_redraw()
 
 
 func _draw() -> void:
 	if snap.is_empty():
-		print("[view] _draw, snapshot vide : ", snap.is_empty())	
 		return
 	var w: int = snap["width"]
 	var tiles: PackedByteArray = snap["tiles"]
@@ -31,3 +31,6 @@ func _draw() -> void:
 
 func _cell(p: Vector2i, c: Color, inset: int = 0) -> void:
 	draw_rect(Rect2(Vector2(p) * TILE + Vector2(inset, inset), Vector2(TILE - 2 * inset, TILE - 2 * inset)), c)
+
+func on_texture_ready(_role: String) -> void:
+	queue_redraw()
