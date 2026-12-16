@@ -1,11 +1,11 @@
-﻿extends Node
+extends Node
 
-signal texture_ready(role: String)
+signal texture_ready(role: String)     # une nouvelle texture est disponible
 
-var _textures := {}
-var _role_to_id := {}
-var _assets := {}
-var _incoming := {}
+var _textures := {}    # id -> Texture2D : les assets déjà décodés
+var _role_to_id := {}  # role -> id : d'après le DERNIER manifeste reçu
+var _assets := {}      # id -> PackedByteArray : les octets vérifiés
+var _incoming := {}    # id -> {"total": int, "data": PackedByteArray} : en cours de réception
 
 
 ## Reçoit un morceau d'asset.
@@ -48,13 +48,14 @@ func missing_from(manifest: Array) -> Array[String]:
 			missing.append(item["id"])
 	return missing
 
-
+## La texture d'un rôle, ou null si elle n'est pas (encore) disponible.
 func texture_for_role(role: String) -> Texture2D:
 	var id : String = _role_to_id.get(role, "")
 	if id == "":
 		return null
 	return _textures.get(id)
 
+## Fabrique la texture d'un asset vérifié, une seule fois.
 func _make_texture(id: String) -> void:
 	var image := Image.new()
 	if image.load_png_from_buffer(_assets[id]) != OK:

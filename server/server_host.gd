@@ -30,6 +30,7 @@ var save_ttl := SAVE_DAYS * 86400.0  # en secondes ; réglable avec --save-ttl=
 var _acc := 0.0
 var _autosave_acc := 0.0
 var _cleanup_acc := 0.0
+var upload_rate := float(UPLOAD_RATE)   # octets/s par joueur ; réglable avec --upload-rate=
 
 # Mesures (activées avec --metrics)
 var _log: MetricsLog = null
@@ -40,6 +41,7 @@ var _start_usec := 0
 
 
 func start(port: int) -> Error:
+	upload_rate = float(MetricsLog.arg("--upload-rate", str(UPLOAD_RATE)))
 	var bandwidth := int(MetricsLog.arg("--bandwidth", "0"))
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_CLIENTS, 0, 0, bandwidth)
@@ -279,9 +281,12 @@ func on_request_assets(peer_id: int, ids) -> void:
 
 func _pump_uploads(delta: float) -> void:
 	for peer_id in sessions:
+		var p := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(peer_id)
+		if p == null or p.get_state() != ENetPacketPeer.STATE_CONNECTED:
+			continue
 		var s: Dictionary = sessions[peer_id]
 		# Le joueur gagne du "crédit" d'envoi avec le temps qui passe.
-		s["upload_credit"] = minf(s["upload_credit"] + delta * UPLOAD_RATE, MAX_CREDIT)
+		s["upload_credit"] = minf(s["upload_credit"] + delta * upload_rate, MAX_CREDIT)
 		while s["upload_credit"] >= CHUNK_SIZE and not s["uploads"].is_empty():
 			var up: Dictionary = s["uploads"][0]          # l'asset en cours
 			# Le fichier est ouvert une seule fois, au premier morceau.
